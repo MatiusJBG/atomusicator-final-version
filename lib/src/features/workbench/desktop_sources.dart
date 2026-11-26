@@ -31,23 +31,40 @@ class _AtomizerScreen extends ConsumerWidget {
 }
 
 class _PageViewport extends StatelessWidget {
-  const _PageViewport({required this.child, this.minHeight = 680});
+  const _PageViewport({
+    required this.child,
+    this.minHeight = 680,
+    this.maxWidth = 1720,
+  });
   final Widget child;
   final double minHeight;
+  final double maxWidth;
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       final minimum = minHeight * MediaQuery.textScalerOf(context).scale(1);
       final phone = isPhoneLayout(context) || isCompactLandscape(context);
+      final horizontalPad = phone ? 14.0 : (box.maxWidth >= 1440 ? 28.0 : 20.0);
       return SingleChildScrollView(
-        child: SizedBox(
-          height: box.maxHeight < minimum ? minimum : box.maxHeight,
-          child: Padding(
-            padding:
-                phone
-                    ? const EdgeInsets.fromLTRB(14, 10, 14, 14)
-                    : const EdgeInsets.fromLTRB(20, 26, 24, 24),
-            child: child,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxWidth),
+            child: SizedBox(
+              height: box.maxHeight < minimum ? minimum : box.maxHeight,
+              child: Padding(
+                padding:
+                    phone
+                        ? const EdgeInsets.fromLTRB(14, 10, 14, 14)
+                        : EdgeInsets.fromLTRB(
+                          horizontalPad,
+                          24,
+                          horizontalPad,
+                          24,
+                        ),
+                child: child,
+              ),
+            ),
           ),
         ),
       );
@@ -61,9 +78,9 @@ class _EmptyAtomizer extends StatelessWidget {
   final bool dragging;
   @override
   Widget build(BuildContext context) => Align(
-    alignment: Alignment.topLeft,
+    alignment: Alignment.topCenter,
     child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 1248),
+      constraints: const BoxConstraints(maxWidth: 1640),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -86,40 +103,55 @@ class _EmptyAtomizer extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: 26),
-          const SizedBox(
-            height: 196,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: _InstructionCard(
-                    number: '1',
-                    title: 'Importa tu mezcla',
-                    description:
-                        'Arrastra un WAV, MP3, FLAC o M4A. Se analiza el audio y se muestra la forma de onda completa.',
-                  ),
+          const SizedBox(height: 22),
+          LayoutBuilder(
+            builder: (context, box) {
+              final narrow = box.maxWidth < 740;
+              const cards = [
+                _InstructionCard(
+                  number: '1',
+                  title: 'Importa tu mezcla',
+                  description:
+                      'Arrastra un WAV, MP3, FLAC o M4A. Se analiza el audio y se muestra la forma de onda completa.',
                 ),
-                SizedBox(width: 24),
-                Expanded(
-                  child: _InstructionCard(
-                    number: '2',
-                    title: 'Separa los stems',
-                    description:
-                        'La IA divide la mezcla en voz, coros, batería, bajo e instrumental, con progreso por etapas.',
-                  ),
+                _InstructionCard(
+                  number: '2',
+                  title: 'Separa los stems',
+                  description:
+                      'La IA divide la mezcla en voz, coros, batería, bajo e instrumental, con progreso por etapas.',
                 ),
-                SizedBox(width: 24),
-                Expanded(
-                  child: _InstructionCard(
-                    number: '3',
-                    title: 'Mezcla y exporta',
-                    description:
-                        'Ajusta volumen, paneo y pitch en el mezclador y exporta cada stem por separado.',
-                  ),
+                _InstructionCard(
+                  number: '3',
+                  title: 'Mezcla y exporta',
+                  description:
+                      'Ajusta volumen, paneo y pitch en el mezclador y exporta cada stem por separado.',
                 ),
-              ],
-            ),
+              ];
+              if (narrow) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < cards.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 10),
+                      cards[i],
+                    ],
+                  ],
+                );
+              }
+              return SizedBox(
+                height: 186,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: cards[0]),
+                    const SizedBox(width: 20),
+                    Expanded(child: cards[1]),
+                    const SizedBox(width: 20),
+                    Expanded(child: cards[2]),
+                  ],
+                ),
+              );
+            },
           ),
           const SizedBox(height: 20),
           Row(
@@ -423,7 +455,7 @@ class _SourceReview extends ConsumerWidget {
                       const SizedBox(width: 10),
                       _CyanButton(
                         label: targetMode == SeparationTargetMode.twoStems
-                            ? 'Separar (2 stems Â· ~8-10m)'
+                            ? 'Separar (2 stems · ~8-10m)'
                             : 'Separar (5 stems)',
                         height: 40,
                         onPressed:
@@ -526,12 +558,16 @@ class _SourceReview extends ConsumerWidget {
         ),
         const SizedBox(height: 20),
         Expanded(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                flex: 6,
-                child: _Panel(
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final stacked = box.maxWidth < 860;
+              return Flex(
+                direction: stacked ? Axis.vertical : Axis.horizontal,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    flex: stacked ? 6 : 6,
+                    child: _Panel(
                   padding: const EdgeInsets.all(18),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -826,10 +862,10 @@ class _SourceReview extends ConsumerWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: 20),
-              Expanded(
-                flex: 5,
-                child: _Panel(
+                  const SizedBox(width: 20, height: 16),
+                  Expanded(
+                    flex: 5,
+                    child: _Panel(
                   padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -923,7 +959,9 @@ class _SourceReview extends ConsumerWidget {
                   ),
                 ),
               ),
-            ],
+                ],
+              );
+            },
           ),
         ),
       ],

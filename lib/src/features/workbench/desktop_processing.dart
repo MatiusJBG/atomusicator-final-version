@@ -209,12 +209,16 @@ class _SeparationProgress extends ConsumerWidget {
           ),
           const SizedBox(height: 24),
           Expanded(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  flex: 6,
-                  child: _Panel(
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final stacked = box.maxWidth < 820;
+                return Flex(
+                  direction: stacked ? Axis.vertical : Axis.horizontal,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      flex: 6,
+                      child: _Panel(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -310,7 +314,7 @@ class _SeparationProgress extends ConsumerWidget {
                     ),
                   ),
                 ),
-                const SizedBox(width: 24),
+                const SizedBox(width: 24, height: 16),
                 const Expanded(
                   flex: 4,
                   child: _Panel(
@@ -346,7 +350,9 @@ class _SeparationProgress extends ConsumerWidget {
                     ),
                   ),
                 ),
-              ],
+                  ],
+                );
+              },
             ),
           ),
           const SizedBox(height: 14),

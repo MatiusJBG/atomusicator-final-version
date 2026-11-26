@@ -11,7 +11,8 @@ class _StudioSettings extends ConsumerWidget {
     final status = ref.watch(nativeEngineStatusProvider);
     final directory = ref.watch(projectsDirectoryProvider);
     return _PageViewport(
-      minHeight: MediaQuery.sizeOf(context).width < 1150 ? 1840 : 1140,
+      minHeight: MediaQuery.sizeOf(context).width < 1020 ? 1840 : 1140,
+      maxWidth: 1680,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -28,7 +29,7 @@ class _StudioSettings extends ConsumerWidget {
           Expanded(
             child: Flex(
               direction:
-                  MediaQuery.sizeOf(context).width < 1150
+                  MediaQuery.sizeOf(context).width < 1020
                       ? Axis.vertical
                       : Axis.horizontal,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -48,7 +49,7 @@ class _StudioSettings extends ConsumerWidget {
                         const SizedBox(height: 12),
                         SizedBox(
                           height:
-                              130 * MediaQuery.textScalerOf(context).scale(1),
+                              148 * MediaQuery.textScalerOf(context).scale(1),
                           child: const Row(
                             children: [
                               Expanded(
@@ -428,52 +429,63 @@ class _ThemePreview extends StatelessWidget {
         Expanded(
           child: Container(
             width: double.infinity,
-            padding: const EdgeInsets.all(8),
+            padding: const EdgeInsets.all(6),
             color: light ? const Color(0xFFE8EDF3) : const Color(0xFF111923),
-            child:
-                waves
-                    ? Column(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: [
-                        for (final kind in stemNames.keys)
-                          Container(height: 3, color: stemColor(kind)),
-                      ],
-                    )
-                    : Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: Container(
-                            height: 6,
-                            width: 40,
-                            color: AppColors.seaGlass,
-                          ),
+            child: FittedBox(
+              fit: BoxFit.contain,
+              child: SizedBox(
+                width: 96,
+                height: 44,
+                child:
+                    waves
+                        ? Column(
+                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                          children: [
+                            for (final kind in stemNames.keys)
+                              Container(height: 3, color: stemColor(kind)),
+                          ],
+                        )
+                        : Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: Container(
+                                height: 6,
+                                width: 40,
+                                color: AppColors.seaGlass,
+                              ),
+                            ),
+                            const SizedBox(height: 5),
+                            Container(
+                              height: 4,
+                              width: 45,
+                              color: AppColors.muted.withValues(alpha: .4),
+                            ),
+                            const SizedBox(height: 5),
+                            Container(
+                              height: 12,
+                              color: light ? Colors.white : AppColors.canvas,
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 5),
-                        Container(
-                          height: 4,
-                          width: 45,
-                          color: AppColors.muted.withValues(alpha: .4),
-                        ),
-                        const SizedBox(height: 5),
-                        Container(
-                          height: 12,
-                          color: light ? Colors.white : AppColors.canvas,
-                        ),
-                      ],
-                    ),
+              ),
+            ),
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
         Text(
           title,
           maxLines: 2,
+          overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600),
         ),
-        const SizedBox(height: 5),
+        const SizedBox(height: 4),
         Text(
           detail,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontSize: 8, color: AppColors.muted),
         ),
       ],

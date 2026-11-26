@@ -22,6 +22,7 @@ class _ProjectsHome extends ConsumerWidget {
             .toList();
     return _PageViewport(
       minHeight: 680,
+      maxWidth: 1800,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -33,23 +34,31 @@ class _ProjectsHome extends ConsumerWidget {
             style: const TextStyle(fontSize: 10, color: AppColors.muted),
           ),
           const SizedBox(height: 16),
-          Row(
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 10,
             children: [
-              for (var i = 0; i < 3; i++) ...[
-                if (i > 0) const SizedBox(width: 10),
-                ChoiceChip(
-                  label: Text(
-                    ['Todos', 'Recientes', 'Favoritos'][i],
-                    style: const TextStyle(fontSize: 10),
-                  ),
-                  selected: filter == i,
-                  showCheckmark: false,
-                  onSelected:
-                      (_) =>
-                          ref.read(_projectFilterProvider.notifier).state = i,
-                ),
-              ],
-              const Spacer(),
+              Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                children: [
+                  for (var i = 0; i < 3; i++)
+                    ChoiceChip(
+                      label: Text(
+                        ['Todos', 'Recientes', 'Favoritos'][i],
+                        style: const TextStyle(fontSize: 10),
+                      ),
+                      selected: filter == i,
+                      showCheckmark: false,
+                      onSelected:
+                          (_) =>
+                              ref.read(_projectFilterProvider.notifier).state =
+                                  i,
+                    ),
+                ],
+              ),
               OutlinedButton.icon(
                 onPressed:
                     ref.watch(studioProvider.select((s) => s.busy))
@@ -120,11 +129,18 @@ class _ProjectsHome extends ConsumerWidget {
                             gridDelegate:
                                 SliverGridDelegateWithFixedCrossAxisCount(
                                   crossAxisCount:
-                                      box.maxWidth < 560
+                                      box.maxWidth < 580
                                           ? 1
-                                          : (box.maxWidth < 1000 ? 2 : 3),
-                                  mainAxisExtent: math.max(box.maxHeight, 252.0),
-                                  crossAxisSpacing: 24,
+                                          : box.maxWidth < 960
+                                          ? 2
+                                          : box.maxWidth < 1480
+                                          ? 3
+                                          : 4,
+                                  mainAxisExtent: box.maxHeight.clamp(
+                                    248.0,
+                                    316.0,
+                                  ),
+                                  crossAxisSpacing: 20,
                                   mainAxisSpacing: 16,
                                 ),
                             itemBuilder:
@@ -221,43 +237,93 @@ class _ProjectsHome extends ConsumerWidget {
           _Panel(
             color: const Color(0xFF102D29),
             padding: const EdgeInsets.all(20),
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.auto_awesome,
-                  color: AppColors.seaGlass,
-                  size: 24,
-                ),
-                const SizedBox(width: 20),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '¿Empezar una separación nueva?',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      SizedBox(height: 6),
-                      Text(
-                        'Arrastra un audio a la ventana o abre el Atomizador: separa voz, coros, batería, bajo e instrumental.',
-                        style: TextStyle(fontSize: 9.5, color: AppColors.muted),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 20),
-                _CyanButton(
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final stacked = box.maxWidth < 620;
+                final cta = _CyanButton(
                   label: 'Ir al Atomizador',
                   icon: Icons.auto_awesome,
                   onPressed:
                       () =>
                           ref.read(studioViewProvider.notifier).state =
                               StudioView.atomizer,
-                ),
-              ],
+                );
+                if (stacked) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Row(
+                        children: [
+                          Icon(
+                            Icons.auto_awesome,
+                            color: AppColors.seaGlass,
+                            size: 22,
+                          ),
+                          SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '¿Empezar una separación nueva?',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                SizedBox(height: 4),
+                                Text(
+                                  'Arrastra un audio a la ventana o abre el Atomizador: separa voz, coros, batería, bajo e instrumental.',
+                                  style: TextStyle(
+                                    fontSize: 9.5,
+                                    color: AppColors.muted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      Align(alignment: Alignment.centerRight, child: cta),
+                    ],
+                  );
+                }
+                return Row(
+                  children: [
+                    const Icon(
+                      Icons.auto_awesome,
+                      color: AppColors.seaGlass,
+                      size: 24,
+                    ),
+                    const SizedBox(width: 20),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '¿Empezar una separación nueva?',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          SizedBox(height: 6),
+                          Text(
+                            'Arrastra un audio a la ventana o abre el Atomizador: separa voz, coros, batería, bajo e instrumental.',
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 20),
+                    cta,
+                  ],
+                );
+              },
             ),
           ),
           const SizedBox(height: 32),

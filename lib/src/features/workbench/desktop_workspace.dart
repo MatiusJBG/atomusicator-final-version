@@ -8,7 +8,16 @@ class _SessionHeader extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final view = ref.watch(studioViewProvider);
-    final studio = ref.watch(studioProvider);
+    final studio = ref.watch(
+      studioProvider.select(
+        (s) => (
+          busy: s.busy,
+          cancelling: s.cancelling,
+          sessionName: s.session?.name,
+          jobProgress: s.job?.progress,
+        ),
+      ),
+    );
     final source = ref.watch(workbenchProvider).selectedSource;
     final flow = ref.watch(separationFlowProvider) && studio.busy;
     final result = ref.watch(separationResultProvider);
@@ -17,7 +26,7 @@ class _SessionHeader extends ConsumerWidget {
       StudioView.home => 'Inicio',
       StudioView.settings => 'Configuración',
       StudioView.atomizer => 'Atomizador',
-      StudioView.mixer => studio.session?.name ?? 'Mezclador',
+      StudioView.mixer => studio.sessionName ?? 'Mezclador',
     };
     final subtitle = switch (view) {
       StudioView.home => 'Tus proyectos y mezclas recientes',
@@ -25,9 +34,9 @@ class _SessionHeader extends ConsumerWidget {
         'Ajustes del estudio, la interfaz y el motor de separación',
       StudioView.atomizer =>
         flow
-            ? 'Separando ${source?.name ?? studio.session?.name ?? "audio"}'
+            ? 'Separando ${source?.name ?? studio.sessionName ?? "audio"}'
             : result
-            ? '${studio.session?.name ?? "Audio"} · separación terminada'
+            ? '${studio.sessionName ?? "Audio"} · separación terminada'
             : source != null
             ? 'Revisa el audio y confirma la separación en 5 stems'
             : 'Convierte una mezcla en 5 stems listos para editar',
@@ -94,9 +103,16 @@ class _SessionHeader extends ConsumerWidget {
       );
     }
     final compactLandscape = isCompactLandscape(context);
+    final viewportWidth = MediaQuery.sizeOf(context).width;
+    final leftPadding =
+        compactLandscape
+            ? 20.0
+            : viewportWidth >= 1200
+            ? 96.0
+            : 24.0;
     return Container(
       height: compactLandscape ? 52 : 66,
-      padding: EdgeInsets.fromLTRB(compactLandscape ? 20 : 96, 6, 16, 6),
+      padding: EdgeInsets.fromLTRB(leftPadding, 6, 16, 6),
       decoration: const BoxDecoration(
         color: Color(0xFF0F151C),
         border: Border(bottom: BorderSide(color: Color(0xFF1A2531))),
@@ -134,7 +150,12 @@ class _SessionHeader extends ConsumerWidget {
           const SizedBox(width: 18),
           if (view == StudioView.home) ...[
             SizedBox(
-              width: MediaQuery.sizeOf(context).width < 1150 ? 180 : 280,
+              width:
+                  viewportWidth >= 1500
+                      ? 340
+                      : viewportWidth >= 1150
+                      ? 280
+                      : 180,
               height: 36,
               child: TextField(
                 onChanged:
@@ -156,7 +177,7 @@ class _SessionHeader extends ConsumerWidget {
           ] else if (view == StudioView.atomizer) ...[
             _Tag(
               flow
-                  ? 'En curso · ${((studio.job?.progress ?? 0) * 100).round()}%'
+                  ? 'En curso · ${((studio.jobProgress ?? 0) * 100).round()}%'
                   : result
                   ? 'Separación lista'
                   : source != null
@@ -351,7 +372,11 @@ class _MixerSessionHeader extends ConsumerWidget {
   const _MixerSessionHeader();
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(studioProvider);
+    final state = ref.watch(
+      studioProvider.select(
+        (s) => (session: s.session, busy: s.busy, playing: s.playing),
+      ),
+    );
     final track = state.session?.tracks.firstOrNull;
     final phone = isPhoneLayout(context) || isCompactLandscape(context);
     if (phone) {
@@ -418,6 +443,8 @@ class _MixerSessionHeader extends ConsumerWidget {
       );
     }
     final compactLandscape = isCompactLandscape(context);
+    final width = MediaQuery.sizeOf(context).width;
+    final showLoadedTag = width >= 1040;
     return Container(
       height: compactLandscape ? 52 : 66,
       padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
@@ -427,62 +454,71 @@ class _MixerSessionHeader extends ConsumerWidget {
       ),
       child: Row(
         children: [
-          SizedBox(
-            width:
-                MediaQuery.sizeOf(context).width >= 1200
-                    ? 520
-                    : (MediaQuery.sizeOf(context).width * 0.45).clamp(
-                      240.0,
-                      400.0,
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth:
+                      width >= 1500
+                          ? 600
+                          : width >= 1200
+                          ? 520
+                          : 380,
+                ),
+                child: _Panel(
+                radius: 10,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.graphic_eq,
+                      size: 20,
+                      color: AppColors.seaGlass,
                     ),
-            child: _Panel(
-              radius: 10,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.graphic_eq,
-                    size: 20,
-                    color: AppColors.seaGlass,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          state.session?.name ?? 'Mezclador',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            height: 1.2,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            state.session?.name ?? 'Mezclador',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              height: 1.2,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 4),
-                        const Text(
-                          'Sesión local · stems separados',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 9.3,
-                            height: 1.2,
-                            color: AppColors.muted,
+                          const SizedBox(height: 4),
+                          const Text(
+                            'Sesión local · stems separados',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 9.3,
+                              height: 1.2,
+                              color: AppColors.muted,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                  if (track != null)
-                    _Tag(_audioMeta(track.sampleRate, track.channels)),
-                ],
+                    if (track != null && width >= 920)
+                      _Tag(_audioMeta(track.sampleRate, track.channels)),
+                  ],
+                ),
               ),
             ),
+            ),
           ),
-          const Spacer(),
-          const _Tag('Sesión cargada', color: AppColors.seaGlass),
+          const SizedBox(width: 12),
+          if (showLoadedTag) ...[
+            const _Tag('Sesión cargada', color: AppColors.seaGlass),
+            const SizedBox(width: 8),
+          ],
           IconButton(
             tooltip: 'Cerrar proyecto',
             icon: const Icon(Icons.close, size: 16),
@@ -501,7 +537,7 @@ class _MixerSessionHeader extends ConsumerWidget {
                           StudioView.home;
                     },
           ),
-          const SizedBox(width: 18),
+          SizedBox(width: width >= 1150 ? 14 : 8),
           _CyanButton(
             label: 'Nuevo proyecto',
             icon: Icons.add,

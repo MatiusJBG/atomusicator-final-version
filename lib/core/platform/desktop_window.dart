@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import 'desktop_host_plugin.dart' deferred as host;
@@ -7,6 +8,7 @@ Widget Function(Widget child)? _drag;
 Future<void> Function()? _minimize;
 Future<void> Function()? _toggleMaximize;
 Future<void> Function()? _close;
+ValueListenable<bool> _maximized = ValueNotifier<bool>(true);
 Widget Function({
   required Widget child,
   required VoidCallback onEntered,
@@ -23,9 +25,12 @@ Future<void> configureDesktopWindow() async {
   _minimize = host.minimizeWindow;
   _toggleMaximize = host.toggleMaximizeWindow;
   _close = host.closeWindow;
+  _maximized = host.windowMaximizedNotifier;
   _drop = host.fileDrop;
   await host.configureDesktopWindow();
 }
+
+ValueListenable<bool> get desktopWindowMaximized => _maximized;
 
 /// Initializes file drop handler for desktop-specific unit and widget tests.
 @visibleForTesting

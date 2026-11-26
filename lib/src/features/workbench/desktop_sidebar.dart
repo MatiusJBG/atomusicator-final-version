@@ -3,66 +3,86 @@ part of 'audio_workbench.dart';
 class _DesktopTitleBar extends ConsumerWidget {
   const _DesktopTitleBar();
   @override
-  Widget build(BuildContext context, WidgetRef ref) => SizedBox(
+  Widget build(BuildContext context, WidgetRef ref) => Container(
     height: 38,
+    decoration: const BoxDecoration(
+      color: AppColors.sidebar,
+      border: Border(bottom: BorderSide(color: Color(0xFF1A2531))),
+    ),
     child: Row(
       children: [
         Expanded(
-          child: desktopDragArea(
-            child: Padding(
-              padding: const EdgeInsets.only(left: 24),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.graphic_eq_rounded,
-                    size: 18,
-                    color: AppColors.seaGlass,
-                  ),
-                  const SizedBox(width: 8),
-                  const Text(
-                    'Atomusicator',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onDoubleTap: toggleMaximizeApplicationWindow,
+            child: desktopDragArea(
+              child: Padding(
+                padding: const EdgeInsets.only(left: 16, right: 8),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.graphic_eq_rounded,
+                      size: 18,
+                      color: AppColors.seaGlass,
                     ),
-                  ),
-                  const SizedBox(width: 14),
-                  Flexible(
-                    child: Text(
-                      ref.watch(
-                            studioProvider.select((s) => s.session?.name),
-                          ) ??
-                          'Atomusicator',
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AppColors.muted,
+                    const SizedBox(width: 8),
+                    const Text(
+                      'Atomusicator',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Text(
+                        ref.watch(
+                              studioProvider.select((s) => s.session?.name),
+                            ) ??
+                            'Atomusicator',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
         ),
         if (isDesktopHost) ...[
           _WindowButton(
+            key: const ValueKey('window-minimize'),
             icon: Icons.remove,
             label: 'Minimizar',
             action: () {
               minimizeApplicationWindow();
             },
           ),
-          _WindowButton(
-            icon: Icons.crop_square,
-            label: 'Maximizar',
-            action: () {
-              toggleMaximizeApplicationWindow();
-            },
+          ValueListenableBuilder<bool>(
+            valueListenable: desktopWindowMaximized,
+            builder:
+                (context, isMaximized, _) => _WindowButton(
+                  key: const ValueKey('window-maximize'),
+                  icon:
+                      isMaximized
+                          ? Icons.filter_none
+                          : Icons.crop_square,
+                  label: isMaximized ? 'Restaurar tamaño' : 'Maximizar',
+                  action: () {
+                    toggleMaximizeApplicationWindow();
+                  },
+                ),
           ),
           _WindowButton(
+            key: const ValueKey('window-close'),
             icon: Icons.close,
             label: 'Cerrar',
+            isDestructive: true,
             action: () {
               closeApplicationWindow();
             },
@@ -75,22 +95,45 @@ class _DesktopTitleBar extends ConsumerWidget {
 
 class _WindowButton extends StatelessWidget {
   const _WindowButton({
+    super.key,
     required this.icon,
     required this.label,
     required this.action,
+    this.isDestructive = false,
   });
   final IconData icon;
   final String label;
   final VoidCallback action;
+  final bool isDestructive;
   @override
   Widget build(BuildContext context) => SizedBox(
-    width: 44,
-    height: 34,
+    width: 46,
+    height: 38,
     child: IconButton(
       tooltip: label,
       onPressed: action,
       icon: Icon(icon, size: 14),
-      style: IconButton.styleFrom(shape: const RoundedRectangleBorder()),
+      style: ButtonStyle(
+        shape: const WidgetStatePropertyAll(RoundedRectangleBorder()),
+        foregroundColor: WidgetStateProperty.resolveWith((states) {
+          if (isDestructive && states.contains(WidgetState.hovered)) {
+            return Colors.white;
+          }
+          if (states.contains(WidgetState.hovered)) {
+            return AppColors.text;
+          }
+          return AppColors.muted;
+        }),
+        backgroundColor: WidgetStateProperty.resolveWith((states) {
+          if (isDestructive && states.contains(WidgetState.hovered)) {
+            return const Color(0xFFE81123);
+          }
+          if (states.contains(WidgetState.hovered)) {
+            return AppColors.panelRaised;
+          }
+          return Colors.transparent;
+        }),
+      ),
     ),
   );
 }
