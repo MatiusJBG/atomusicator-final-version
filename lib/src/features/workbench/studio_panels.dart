@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/di/studio_controller.dart';
 import '../../../core/di/native_engine_provider.dart';
@@ -119,6 +120,125 @@ Future<void> chooseProjectsDirectory(
   }
 }
 
+/// Maps linear audio peak amplitude to a perceptual -48 dBFS .. 0 dBFS meter range.
+double peakToMeterNormalized(double peak) {
+  if (!peak.isFinite || peak <= 0.0001) return 0.0;
+  final db = 20.0 * math.log(peak) / math.ln10;
+  return ((db + 48.0) / 48.0).clamp(0.0, 1.0);
+}
+
+/// Zero-lag instant-attack, smooth exponential-release DAW meter ballistics.
+/// Drives a [CustomPainter] directly via [ChangeNotifier] without rebuilding widgets.
+class MeterBallistics extends ChangeNotifier {
+  double _target = 0.0;
+  double _level = 0.0;
+  double _peakHold = 0.0;
+  double _holdTimer = 0.0;
+  bool _clipping = false;
+  double _clipTimer = 0.0;
+
+  double get level => _level;
+  double get peakHold => _peakHold;
+  bool get clipping => _clipping;
+  bool get isActive =>
+      _level > 0.001 ||
+      _peakHold > 0.001 ||
+      _target > 0.001 ||
+      _clipTimer > 0.0;
+
+  /// Updates the raw peak from the audio engine. Attack is instantaneous (0 ms).
+  bool ingest(double rawPeak, {bool reducedMotion = false}) {
+    final safe = rawPeak.isFinite ? rawPeak : 0.0;
+    final normalized = peakToMeterNormalized(safe);
+    final isClip = safe > 1.0;
+    var changed = false;
+
+    if (isClip) {
+      if (!_clipping) changed = true;
+      _clipping = true;
+      _clipTimer = 0.75;
+    }
+
+    _target = normalized;
+    if (reducedMotion) {
+      if (_level != normalized || _peakHold != normalized) {
+        _level = normalized;
+        _peakHold = normalized;
+        _holdTimer = 0.0;
+        changed = true;
+      }
+      if (!isClip && _clipping) {
+        _clipping = false;
+        _clipTimer = 0.0;
+        changed = true;
+      }
+      if (changed) notifyListeners();
+      return false;
+    }
+
+    if (normalized >= _level) {
+      if (_level != normalized) {
+        _level = normalized;
+        changed = true;
+      }
+    }
+    if (normalized >= _peakHold) {
+      if (_peakHold != normalized) {
+        _peakHold = normalized;
+        changed = true;
+      }
+      _holdTimer = 0.42;
+    }
+
+    if (changed) notifyListeners();
+    return isActive && (_level > _target + 0.001 || _peakHold > _level + 0.001 || _clipTimer > 0.0);
+  }
+
+  /// Advances smooth exponential decay by [dtSeconds]. Returns `true` if more ticks are needed.
+  bool step(double dtSeconds) {
+    final dt = dtSeconds.clamp(0.001, 0.05);
+    var changed = false;
+
+    if (_level > _target) {
+      final decay = math.exp(-dt * 14.5);
+      final next = _target + (_level - _target) * decay;
+      final snapped = (next - _target).abs() < 0.0015 ? _target : next;
+      if (snapped != _level) {
+        _level = snapped;
+        changed = true;
+      }
+    }
+
+    if (_peakHold > _level) {
+      if (_holdTimer > 0.0) {
+        _holdTimer = math.max(0.0, _holdTimer - dt);
+      } else {
+        final nextHold = math.max(_level, _peakHold - dt * 0.95);
+        if (nextHold != _peakHold) {
+          _peakHold = nextHold;
+          changed = true;
+        }
+      }
+    } else if (_peakHold < _level) {
+      _peakHold = _level;
+      changed = true;
+    }
+
+    if (_clipTimer > 0.0) {
+      _clipTimer = math.max(0.0, _clipTimer - dt);
+      if (_clipTimer == 0.0 && _clipping) {
+        _clipping = false;
+        changed = true;
+      }
+    }
+
+    if (changed) notifyListeners();
+    return _level > _target + 0.001 ||
+        _peakHold > _level + 0.001 ||
+        _clipTimer > 0.0;
+  }
+}
+
 class TrackLevelMeter extends StatelessWidget {
   const TrackLevelMeter({
     super.key,
@@ -134,23 +254,195 @@ class TrackLevelMeter extends StatelessWidget {
     return Tooltip(
       message:
           '$name level: ${peak > 1 ? 'clipping' : 'post fader, before master'}',
-      child: LinearProgressIndicator(
-        key: ValueKey('meter-$stemType'),
-        value: level,
-        minHeight: 4,
-        color: peak > 1 ? AppColors.coral : AppColors.seaGlass,
-        backgroundColor: AppColors.line,
-        semanticsLabel: '$name audio level',
+      child: RepaintBoundary(
+        child: LinearProgressIndicator(
+          key: ValueKey('meter-$stemType'),
+          value: level,
+          minHeight: 4,
+          color: peak > 1 ? AppColors.coral : AppColors.seaGlass,
+          backgroundColor: AppColors.line,
+          semanticsLabel: '$name audio level',
+        ),
       ),
     );
   }
+}
+
+class _SmoothTrackVuBar extends StatefulWidget {
+  const _SmoothTrackVuBar({
+    required this.stemType,
+    required this.peak,
+    required this.accentColor,
+  });
+  final String stemType;
+  final double peak;
+  final Color accentColor;
+
+  @override
+  State<_SmoothTrackVuBar> createState() => _SmoothTrackVuBarState();
+}
+
+class _SmoothTrackVuBarState extends State<_SmoothTrackVuBar>
+    with SingleTickerProviderStateMixin {
+  final MeterBallistics _ballistics = MeterBallistics();
+  late final Ticker _ticker;
+  Duration _lastTick = Duration.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _ticker = createTicker(_onTick);
+    _ingestPeak(reducedMotion: false);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _ingestPeak(reducedMotion: MediaQuery.disableAnimationsOf(context));
+  }
+
+  @override
+  void didUpdateWidget(covariant _SmoothTrackVuBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.peak != widget.peak) {
+      _ingestPeak(reducedMotion: MediaQuery.disableAnimationsOf(context));
+    }
+  }
+
+  void _ingestPeak({required bool reducedMotion}) {
+    final needsDecay = _ballistics.ingest(
+      widget.peak,
+      reducedMotion: reducedMotion,
+    );
+    if (needsDecay && !_ticker.isActive) {
+      _lastTick = Duration.zero;
+      _ticker.start();
+    } else if (!needsDecay && _ticker.isActive) {
+      _ticker.stop();
+    }
+  }
+
+  void _onTick(Duration elapsed) {
+    final dt =
+        _lastTick == Duration.zero
+            ? 1.0 / 60.0
+            : (elapsed - _lastTick).inMicroseconds / 1000000.0;
+    _lastTick = elapsed;
+    if (!_ballistics.step(dt)) {
+      _ticker.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    _ballistics.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final name = stemNames[widget.stemType] ?? widget.stemType;
+    return Tooltip(
+      message:
+          '$name level: ${widget.peak > 1 ? 'clipping' : 'post fader, before master'}',
+      child: Semantics(
+        label: '$name audio level',
+        value: '${(widget.peak.isFinite ? widget.peak.clamp(0.0, 1.0) * 100 : 0).round()}%',
+        child: RepaintBoundary(
+          child: SizedBox(
+            height: 7,
+            width: double.infinity,
+            child: CustomPaint(
+              key: ValueKey('meter-${widget.stemType}'),
+              painter: _TrackVuBarPainter(
+                ballistics: _ballistics,
+                accentColor: widget.accentColor,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TrackVuBarPainter extends CustomPainter {
+  _TrackVuBarPainter({
+    required this.ballistics,
+    required this.accentColor,
+  }) : super(repaint: ballistics);
+
+  final MeterBallistics ballistics;
+  final Color accentColor;
+
+  static final Paint _trackPaint = Paint()..color = const Color(0xFF1A2531);
+  static final Paint _peakPaint = Paint()..color = AppColors.text;
+  static final Paint _clipPaint = Paint()..color = AppColors.coral;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const segments = 14;
+    const gap = 1.5;
+    final segWidth = (size.width - gap * (segments - 1)) / segments;
+    if (segWidth <= 0) return;
+
+    final level = ballistics.level;
+    final hold = ballistics.peakHold;
+    final clipping = ballistics.clipping;
+    final radius = const Radius.circular(1.5);
+
+    for (var i = 0; i < segments; i++) {
+      final x = i * (segWidth + gap);
+      final threshold = (i + 0.5) / segments;
+      final rect = RRect.fromRectAndRadius(
+        Rect.fromLTWH(x, 0, segWidth, size.height),
+        radius,
+      );
+      if (threshold <= level) {
+        final color =
+            i >= 12
+                ? AppColors.coral
+                : i >= 10
+                ? AppColors.amber
+                : accentColor;
+        canvas.drawRRect(rect, Paint()..color = color);
+      } else {
+        canvas.drawRRect(rect, _trackPaint);
+      }
+    }
+
+    if (hold > 0.02) {
+      final holdX = (hold * size.width).clamp(1.0, size.width - 1.5);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(holdX - 1.0, 0, 2.0, size.height),
+          radius,
+        ),
+        clipping ? _clipPaint : _peakPaint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_TrackVuBarPainter old) =>
+      old.ballistics != ballistics || old.accentColor != accentColor;
 }
 
 class StudioFeedback extends ConsumerWidget {
   const StudioFeedback({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(studioProvider);
+    final state = ref.watch(
+      studioProvider.select(
+        (s) => (
+          job: s.job,
+          busy: s.busy,
+          cancelling: s.cancelling,
+          error: s.error,
+        ),
+      ),
+    );
     final job = state.job;
     return ConstrainedBox(
       constraints: const BoxConstraints(maxHeight: 140),

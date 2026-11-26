@@ -287,6 +287,10 @@ class StudioController extends Notifier<StudioState> {
   int _pitchGeneration = 0;
   ({int semitones, int generation})? _pendingPitch;
   Future<void>? _pitchFlight;
+  double? _pendingMaster;
+  Future<void>? _masterFlight;
+  final Map<String, MixTrackState> _pendingTracks = {};
+  final Map<String, Future<void>> _trackFlights = {};
   bool _polling = false, _disposed = false;
   int _commands = 0;
   int _epoch = 0, _playbackRevision = 0;
@@ -315,7 +319,7 @@ class StudioController extends Notifier<StudioState> {
     listenSelf((previous, next) {
       if (next.playing && !next.busy) {
         _playbackTimer ??= Timer.periodic(
-          const Duration(milliseconds: 180),
+          const Duration(milliseconds: 16),
           (_) => refresh(),
         );
       } else {
@@ -327,6 +331,8 @@ class StudioController extends Notifier<StudioState> {
       _disposed = true;
       _playbackTimer?.cancel();
       _jobEvents?.cancel();
+      _pendingTracks.clear();
+      _pendingMaster = null;
       _platformHost.listenForEvents();
     });
     return const StudioState();
@@ -369,7 +375,7 @@ class StudioController extends Notifier<StudioState> {
             id: id,
             status: native.UiJobStatus.running,
             progress: 0,
-            message: 'Startingâ€¦',
+            message: 'Iniciando…',
           ),
         );
         await _jobEvents?.cancel();
@@ -635,25 +641,47 @@ class StudioController extends Notifier<StudioState> {
             epoch == _epoch &&
             revision == _playbackRevision &&
             !state.busy) {
-          state = state.copyWith(
-            playing: status.playing,
-            position: status.positionSeconds,
-            peak: status.peak,
-            trackPeaks: Map.unmodifiable({
-              for (final meter in status.trackMeters)
-                meter.stemType: meter.peak,
-            }),
-            error: switch (status.failure) {
-              native.UiPlaybackFailure.deviceUnavailable =>
-                _deviceUnavailableMessage,
-              native.UiPlaybackFailure.stemUnreadable => _stemUnreadableMessage,
-              null => null,
-            },
-            clearError:
-                status.failure == null &&
-                (state.error == _deviceUnavailableMessage ||
-                    state.error == _stemUnreadableMessage),
-          );
+          final nextFailureError = switch (status.failure) {
+            native.UiPlaybackFailure.deviceUnavailable =>
+              _deviceUnavailableMessage,
+            native.UiPlaybackFailure.stemUnreadable => _stemUnreadableMessage,
+            null => null,
+          };
+          final shouldClearError =
+              status.failure == null &&
+              (state.error == _deviceUnavailableMessage ||
+                  state.error == _stemUnreadableMessage);
+          var peaksChanged =
+              status.trackMeters.length != state.trackPeaks.length;
+          if (!peaksChanged) {
+            for (final meter in status.trackMeters) {
+              if (state.trackPeaks[meter.stemType] != meter.peak) {
+                peaksChanged = true;
+                break;
+              }
+            }
+          }
+          if (status.playing != state.playing ||
+              status.positionSeconds != state.position ||
+              status.peak != state.peak ||
+              peaksChanged ||
+              nextFailureError != null ||
+              shouldClearError) {
+            state = state.copyWith(
+              playing: status.playing,
+              position: status.positionSeconds,
+              peak: status.peak,
+              trackPeaks:
+                  peaksChanged
+                      ? Map.unmodifiable({
+                        for (final meter in status.trackMeters)
+                          meter.stemType: meter.peak,
+                      })
+                      : state.trackPeaks,
+              error: nextFailureError,
+              clearError: shouldClearError,
+            );
+          }
         }
       }
     } catch (error) {
@@ -677,7 +705,7 @@ class StudioController extends Notifier<StudioState> {
           if (!_disposed) {
             state = state.copyWith(
               playing: false,
-              error: 'Otra aplicaciÃ³n estÃ¡ usando el audio.',
+              error: 'Otra aplicación está usando el audio.',
             );
           }
           return;
@@ -729,16 +757,42 @@ class StudioController extends Notifier<StudioState> {
       }
     }
   });
-  Future<void> setMaster(double gain) => _guard(() async {
-    await _gateway.master(gain);
-    if (!_disposed) state = state.copyWith(master: gain);
-  });
-  Future<void> setTrack(String stem, MixTrackState track) => _guard(() async {
-    await _gateway.track(stem, track);
-    if (!_disposed) {
-      state = state.copyWith(
-        tracks: Map.unmodifiable({...state.tracks, stem: track}),
-      );
+  Future<void> setMaster(double gain) {
+    if (_disposed) return Future.value();
+    state = state.copyWith(master: gain);
+    _pendingMaster = gain;
+    return _masterFlight ??= _drainMaster().whenComplete(() {
+      _masterFlight = null;
+    });
+  }
+
+  Future<void> _drainMaster() async {
+    while (!_disposed && _pendingMaster != null) {
+      final target = _pendingMaster!;
+      _pendingMaster = null;
+      await _guard(() async {
+        await _gateway.master(target);
+      });
     }
-  });
+  }
+
+  Future<void> setTrack(String stem, MixTrackState track) {
+    if (_disposed) return Future.value();
+    state = state.copyWith(
+      tracks: Map.unmodifiable({...state.tracks, stem: track}),
+    );
+    _pendingTracks[stem] = track;
+    return _trackFlights[stem] ??= _drainTrack(stem).whenComplete(() {
+      _trackFlights.remove(stem);
+    });
+  }
+
+  Future<void> _drainTrack(String stem) async {
+    while (!_disposed && _pendingTracks.containsKey(stem)) {
+      final target = _pendingTracks.remove(stem)!;
+      await _guard(() async {
+        await _gateway.track(stem, target);
+      });
+    }
+  }
 }

@@ -62,7 +62,7 @@ final desktopPreferencesFileProvider = Provider<File>((ref) {
     final file = _androidPreferencesFile;
     if (file == null) {
       throw StateError(
-        'Las preferencias de Android usan el almacenamiento de la aplicaciÃ³n, no LOCALAPPDATA.',
+        'Las preferencias de Android usan el almacenamiento de la aplicación, no LOCALAPPDATA.',
       );
     }
     return file;

@@ -126,7 +126,14 @@ class _StudioTracksState extends ConsumerState<StudioTracks> {
             decoration: BoxDecoration(borderRadius: BorderRadius.circular(12)),
             child: LayoutBuilder(
               builder: (context, box) {
-                final controlWidth = box.maxWidth < 1050 ? 300.0 : 436.0;
+                final controlWidth =
+                    box.maxWidth < 820
+                        ? 296.0
+                        : box.maxWidth < 1150
+                        ? 356.0
+                        : box.maxWidth < 1550
+                        ? 436.0
+                        : 464.0;
                 final rowHeight = math.max(
                   106.0 * ref.watch(studioDensityProvider),
                   (box.maxHeight - 32) / tracks.length,
@@ -399,7 +406,6 @@ class _MobileTrackCardState extends ConsumerState<_MobileTrackCard> {
       studioProvider.select(
         (s) => (
           mix: s.tracks[track.stemType],
-          peak: s.trackPeaks[track.stemType] ?? 0.0,
           busy: s.busy,
         ),
       ),
@@ -408,7 +414,6 @@ class _MobileTrackCardState extends ConsumerState<_MobileTrackCard> {
     final mix = state.mix ?? const MixTrackState();
     final name = stemNames[track.stemType] ?? track.stemType;
     final color = stemColor(track.stemType);
-    final peak = state.peak;
     final enabled = !state.busy;
     final zoom = ref.watch(timelineZoomProvider);
 
@@ -459,10 +464,7 @@ class _MobileTrackCardState extends ConsumerState<_MobileTrackCard> {
                   const SizedBox(width: 4),
                   SizedBox(
                     width: 44,
-                    child: TrackLevelMeter(
-                      stemType: track.stemType,
-                      peak: peak,
-                    ),
+                    child: _MobileTrackVuHeader(stemType: track.stemType),
                   ),
                   const SizedBox(width: 6),
                   _MixToggle(
@@ -670,6 +672,74 @@ class _Badge extends StatelessWidget {
   );
 }
 
+class _MobileTrackVuHeader extends ConsumerWidget {
+  const _MobileTrackVuHeader({required this.stemType});
+  final String stemType;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final peak = ref.watch(
+      studioProvider.select((s) => s.trackPeaks[stemType] ?? 0.0),
+    );
+    return TrackLevelMeter(stemType: stemType, peak: peak);
+  }
+}
+
+class _TrackVuSection extends ConsumerWidget {
+  const _TrackVuSection({
+    required this.stemType,
+    required this.accentColor,
+  });
+  final String stemType;
+  final Color accentColor;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final peak = ref.watch(
+      studioProvider.select((s) => s.trackPeaks[stemType] ?? 0.0),
+    );
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'VU  ${peak > 0.0001 ? (20 * math.log(peak) / math.ln10).toStringAsFixed(1) : "−∞"} dB',
+          style: const TextStyle(
+            fontSize: 8,
+            height: 1,
+            fontFeatures: [FontFeature.tabularFigures()],
+            color: AppColors.muted,
+          ),
+        ),
+        const SizedBox(height: 8),
+        _SmoothTrackVuBar(
+          stemType: stemType,
+          peak: peak,
+          accentColor: accentColor,
+        ),
+      ],
+    );
+  }
+}
+
+class _TrackPlayheadOverlay extends ConsumerWidget {
+  const _TrackPlayheadOverlay();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final progress = ref.watch(
+      studioProvider.select(
+        (s) => s.duration > 0 ? s.position / s.duration : 0.0,
+      ),
+    );
+    return RepaintBoundary(
+      child: CustomPaint(
+        painter: PlayheadPainter(progress),
+      ),
+    );
+  }
+}
+
 class _TrackControls extends ConsumerWidget {
   const _TrackControls({super.key, required this.track, required this.index});
   final native.UiStemTrackDto track;
@@ -680,7 +750,6 @@ class _TrackControls extends ConsumerWidget {
       studioProvider.select(
         (s) => (
           mix: s.tracks[track.stemType],
-          peak: s.trackPeaks[track.stemType] ?? 0.0,
           busy: s.busy,
         ),
       ),
@@ -689,7 +758,6 @@ class _TrackControls extends ConsumerWidget {
     final mix = state.mix ?? const MixTrackState();
     final name = stemNames[track.stemType] ?? track.stemType;
     final color = stemColor(track.stemType);
-    final peak = state.peak;
     final enabled = !state.busy;
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -868,22 +936,10 @@ class _TrackControls extends ConsumerWidget {
                 ),
                 const SizedBox(width: 14),
                 SizedBox(
-                  width: 68,
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'VU  ${peak > 0 ? (20 * math.log(peak) / math.ln10).toStringAsFixed(1) : "−∞"} dB',
-                        style: const TextStyle(
-                          fontSize: 8,
-                          height: 1,
-                          color: AppColors.muted,
-                        ),
-                      ),
-                      const SizedBox(height: 9),
-                      TrackLevelMeter(stemType: track.stemType, peak: peak),
-                    ],
+                  width: 72,
+                  child: _TrackVuSection(
+                    stemType: track.stemType,
+                    accentColor: color,
                   ),
                 ),
               ],
@@ -971,7 +1027,6 @@ class _TrackWaveState extends ConsumerState<_TrackWave> {
       studioProvider.select(
         (s) => (
           duration: s.duration,
-          position: s.position,
           busy: s.busy,
           sessionId: s.session?.id,
           tracks: s.tracks,
@@ -1064,16 +1119,8 @@ class _TrackWaveState extends ConsumerState<_TrackWave> {
                         ),
                       ),
                     ),
-                    Positioned.fill(
-                      child: RepaintBoundary(
-                        child: CustomPaint(
-                          painter: PlayheadPainter(
-                            state.duration > 0
-                                ? state.position / state.duration
-                                : 0,
-                          ),
-                        ),
-                      ),
+                    const Positioned.fill(
+                      child: _TrackPlayheadOverlay(),
                     ),
                     Positioned(
                       left: 9,

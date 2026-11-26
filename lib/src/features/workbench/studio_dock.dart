@@ -320,8 +320,16 @@ class _MasterDialog extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(studioProvider);
-    final enabled = state.session != null && !state.busy;
+    final state = ref.watch(
+      studioProvider.select(
+        (s) => (
+          master: s.master,
+          hasSession: s.session != null,
+          busy: s.busy,
+        ),
+      ),
+    );
+    final enabled = state.hasSession && !state.busy;
     return AlertDialog(
       title: const Text('Volumen Master'),
       content: SizedBox(
@@ -334,7 +342,12 @@ class _MasterDialog extends ConsumerWidget {
               children: [
                 const Text('Ganancia'),
                 const Spacer(),
-                Text('${(state.master * 100).round()}%'),
+                Text(
+                  '${(state.master * 100).round()}%',
+                  style: const TextStyle(
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 8),
@@ -364,14 +377,24 @@ class _DockPlayback extends ConsumerWidget {
   const _DockPlayback();
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(studioProvider);
+    final state = ref.watch(
+      studioProvider.select(
+        (s) => (
+          playing: s.playing,
+          hasSession: s.session != null,
+          busy: s.busy,
+        ),
+      ),
+    );
     final controller = ref.read(studioProvider.notifier);
-    final enabled = state.session != null && !state.busy;
+    final enabled = state.hasSession && !state.busy;
+    final wide = MediaQuery.sizeOf(context).width >= 1200;
+    final playSize = wide ? 68.0 : 56.0;
     return Row(
       children: [
         SizedBox(
-          width: 68,
-          height: 68,
+          width: playSize,
+          height: playSize,
           child: IconButton.filled(
             tooltip: state.playing ? 'Pausar' : 'Reproducir',
             style: IconButton.styleFrom(
@@ -385,11 +408,11 @@ class _DockPlayback extends ConsumerWidget {
                     : null,
             icon: Icon(
               state.playing ? Icons.pause : Icons.play_arrow,
-              size: 32,
+              size: wide ? 32 : 28,
             ),
           ),
         ),
-        const SizedBox(width: 12),
+        SizedBox(width: wide ? 12 : 6),
         IconButton(
           tooltip: 'Detener',
           onPressed: enabled ? () => controller.transport('stop') : null,
@@ -400,65 +423,83 @@ class _DockPlayback extends ConsumerWidget {
           onPressed: enabled ? () => controller.seek(0) : null,
           icon: const Icon(Icons.restart_alt, size: 21),
         ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-            decoration: BoxDecoration(
-              color: AppColors.canvas,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    formatStudioTime(state.position),
-                    style: const TextStyle(
-                      fontSize: 30,
-                      fontWeight: FontWeight.w700,
-                      fontFeatures: [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ),
-                Text(
-                  'de ${formatStudioTime(state.duration)}',
-                  style: const TextStyle(fontSize: 9, color: AppColors.muted),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  state.playing ? 'REPRODUCIENDO' : 'EN PAUSA',
-                  style: TextStyle(
-                    fontSize: 7.2,
-                    letterSpacing: 1,
-                    color: state.playing ? AppColors.seaGlass : AppColors.muted,
-                  ),
-                ),
-                SizedBox(
-                  height: 15,
-                  child: SliderTheme(
-                    data: SliderTheme.of(context).copyWith(
-                      overlayShape: SliderComponentShape.noOverlay,
-                      thumbShape: const RoundSliderThumbShape(
-                        enabledThumbRadius: 2,
-                      ),
-                    ),
-                    child: Slider(
-                      value: state.position.clamp(0, state.duration),
-                      max: state.duration > 0 ? state.duration : 1,
-                      semanticFormatterCallback:
-                          (v) => 'Posición ${formatStudioTime(v)}',
-                      onChanged: enabled ? controller.seek : null,
-                    ),
-                  ),
-                ),
-              ],
+        SizedBox(width: wide ? 12 : 6),
+        Expanded(child: _PlaybackTimeDisplay(enabled: enabled)),
+      ],
+    );
+  }
+}
+
+class _PlaybackTimeDisplay extends ConsumerWidget {
+  const _PlaybackTimeDisplay({required this.enabled});
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(
+      studioProvider.select(
+        (s) => (
+          position: s.position,
+          duration: s.duration,
+          playing: s.playing,
+        ),
+      ),
+    );
+    final controller = ref.read(studioProvider.notifier);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+      decoration: BoxDecoration(
+        color: AppColors.canvas,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              formatStudioTime(state.position),
+              style: const TextStyle(
+                fontSize: 30,
+                fontWeight: FontWeight.w700,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
             ),
           ),
-        ),
-      ],
+          Text(
+            'de ${formatStudioTime(state.duration)}',
+            style: const TextStyle(fontSize: 9, color: AppColors.muted),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            state.playing ? 'REPRODUCIENDO' : 'EN PAUSA',
+            style: TextStyle(
+              fontSize: 7.2,
+              letterSpacing: 1,
+              color: state.playing ? AppColors.seaGlass : AppColors.muted,
+            ),
+          ),
+          SizedBox(
+            height: 15,
+            child: SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                overlayShape: SliderComponentShape.noOverlay,
+                thumbShape: const RoundSliderThumbShape(
+                  enabledThumbRadius: 2,
+                ),
+              ),
+              child: Slider(
+                value: state.position.clamp(0, state.duration),
+                max: state.duration > 0 ? state.duration : 1,
+                semanticFormatterCallback:
+                    (v) => 'Posición ${formatStudioTime(v)}',
+                onChanged: enabled ? controller.seek : null,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -481,35 +522,36 @@ class _DockMaster extends ConsumerWidget {
   const _DockMaster();
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(studioProvider);
-    final enabled = state.session != null && !state.busy;
+    final state = ref.watch(
+      studioProvider.select(
+        (s) => (
+          master: s.master,
+          busy: s.busy,
+          directory: s.session?.directory,
+          progress: s.job?.progress,
+        ),
+      ),
+    );
+    final enabled = state.directory != null && !state.busy;
     return Row(
       children: [
         SizedBox(
-          width: 70,
+          width: 76,
           child: Column(
             children: [
-              const Text(
-                'MASTER',
-                style: TextStyle(
+              Text(
+                'MASTER ${(state.master * 100).round()}%',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
                   fontSize: 7.5,
-                  letterSpacing: .8,
+                  letterSpacing: .6,
+                  fontFeatures: [FontFeature.tabularFigures()],
                   color: AppColors.muted,
                 ),
               ),
               const SizedBox(height: 6),
-              Expanded(
-                child: Semantics(
-                  label: 'Nivel de salida master',
-                  value: '${state.peak}',
-                  child: SizedBox(
-                    width: 46,
-                    child: CustomPaint(
-                      painter: _MasterMeterPainter(state.peak),
-                    ),
-                  ),
-                ),
-              ),
+              const Expanded(child: _AnimatedMasterMeter()),
               SizedBox(
                 height: 20,
                 child: SliderTheme(
@@ -558,14 +600,14 @@ class _DockMaster extends ConsumerWidget {
                           if (state.busy) ...[
                             ParticleBurstLoader(
                               size: 14,
-                              progress: state.job?.progress,
+                              progress: state.progress,
                             ),
                             const SizedBox(width: 6),
                           ],
                           Flexible(
                             child: Text(
                               state.busy
-                                  ? 'Procesando ${(state.job?.progress != null ? "${(state.job!.progress.clamp(0.0, 1.0) * 100).round()}%" : "…")}'
+                                  ? 'Procesando ${(state.progress != null ? "${(state.progress!.clamp(0.0, 1.0) * 100).round()}%" : "…")}'
                                   : '✓ Separación lista',
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
@@ -584,7 +626,7 @@ class _DockMaster extends ConsumerWidget {
                         enabled
                             ? () => openStudioFolder(
                               context,
-                              state.session!.directory,
+                              state.directory!,
                             )
                             : null,
                     icon: const Icon(Icons.folder_open_outlined, size: 18),
@@ -622,31 +664,112 @@ class _DockMaster extends ConsumerWidget {
   }
 }
 
+class _AnimatedMasterMeter extends ConsumerStatefulWidget {
+  const _AnimatedMasterMeter();
+
+  @override
+  ConsumerState<_AnimatedMasterMeter> createState() =>
+      _AnimatedMasterMeterState();
+}
+
+class _AnimatedMasterMeterState extends ConsumerState<_AnimatedMasterMeter>
+    with SingleTickerProviderStateMixin {
+  final MeterBallistics _ballistics = MeterBallistics();
+  late final Ticker _ticker;
+  Duration _lastTick = Duration.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _ticker = createTicker(_onTick);
+  }
+
+  void _syncPeak(double peak, {required bool reducedMotion}) {
+    final needsDecay = _ballistics.ingest(peak, reducedMotion: reducedMotion);
+    if (needsDecay && !_ticker.isActive) {
+      _lastTick = Duration.zero;
+      _ticker.start();
+    } else if (!needsDecay && _ticker.isActive) {
+      _ticker.stop();
+    }
+  }
+
+  void _onTick(Duration elapsed) {
+    final dt =
+        _lastTick == Duration.zero
+            ? 1.0 / 60.0
+            : (elapsed - _lastTick).inMicroseconds / 1000000.0;
+    _lastTick = elapsed;
+    if (!_ballistics.step(dt)) {
+      _ticker.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    _ballistics.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final peak = ref.watch(studioProvider.select((s) => s.peak));
+    _syncPeak(peak, reducedMotion: MediaQuery.disableAnimationsOf(context));
+    return Semantics(
+      label: 'Nivel de salida master',
+      value: '$peak',
+      child: RepaintBoundary(
+        child: SizedBox(
+          width: 46,
+          child: CustomPaint(
+            painter: _MasterMeterPainter(_ballistics),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _MasterMeterPainter extends CustomPainter {
-  _MasterMeterPainter(this.peak);
-  final double peak;
+  _MasterMeterPainter(this.ballistics) : super(repaint: ballistics);
+  final MeterBallistics ballistics;
+
+  static const int _segments = 22;
+
   @override
   void paint(Canvas canvas, Size size) {
-    final normalized = peak.isFinite ? peak.clamp(0.0, 1.0) : 0.0;
-    for (var i = 0; i < 22; i++) {
-      final y = size.height - (i + 1) * size.height / 22;
+    final normalized = ballistics.level.clamp(0.0, 1.0);
+    final hold = ballistics.peakHold.clamp(0.0, 1.0);
+    final holdIndex = hold > 0.02 ? (hold * (_segments - 1)).round() : -1;
+    final segHeight = size.height / _segments;
+    final barHeight = math.max(1.5, segHeight - 2.0);
+    final radius = const Radius.circular(1.5);
+
+    for (var i = 0; i < _segments; i++) {
+      final y = size.height - (i + 1) * segHeight;
       final color =
           i > 19
               ? AppColors.coral
               : i > 16
               ? AppColors.amber
               : const Color(0xFF22C55E);
+      final lit = (i + 0.5) / _segments <= normalized || i == holdIndex;
       final paint =
-          Paint()
-            ..color =
-                i / 22 < normalized ? color : color.withValues(alpha: .10);
-      canvas.drawRect(Rect.fromLTWH(12, y, 9, size.height / 22 - 2), paint);
-      canvas.drawRect(Rect.fromLTWH(24, y, 9, size.height / 22 - 2), paint);
+          Paint()..color = lit ? color : color.withValues(alpha: .10);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromLTWH(12, y, 9, barHeight), radius),
+        paint,
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromLTWH(24, y, 9, barHeight), radius),
+        paint,
+      );
     }
   }
 
   @override
-  bool shouldRepaint(_MasterMeterPainter old) => old.peak != peak;
+  bool shouldRepaint(_MasterMeterPainter old) => old.ballistics != ballistics;
 }
 
 class PitchControls extends ConsumerWidget {
@@ -654,10 +777,18 @@ class PitchControls extends ConsumerWidget {
   final bool compact;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(studioProvider);
+    final state = ref.watch(
+      studioProvider.select(
+        (s) => (
+          requestedPitch: s.requestedPitch,
+          hasSession: s.session != null,
+          hasLivePitch: s.livePitch != null,
+          busy: s.busy,
+        ),
+      ),
+    );
     final semitones = state.requestedPitch;
-    final enabled =
-        state.session != null && state.livePitch != null && !state.busy;
+    final enabled = state.hasSession && state.hasLivePitch && !state.busy;
     final pitch = Container(
       decoration: BoxDecoration(
         color: AppColors.canvas,
